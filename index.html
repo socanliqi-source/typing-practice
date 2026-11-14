@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="タイピング練習">
+  <title>タイピング練習</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="app">
+    <h1 id="screen-title" aria-hidden="true">タイピング練習</h1>
+
+    <!-- 目で見る人（家族・支援者）向けの表示。VoiceOverには読ませない -->
+    <div id="visual" aria-hidden="true">
+      <p id="progress"></p>
+      <p id="question-text"></p>
+      <p id="message"></p>
+      <div id="review" hidden></div>
+    </div>
+
+    <!-- すべての操作はこの1つの入力欄で行う（フォーカスを移さないため） -->
+    <input
+      id="field"
+      type="text"
+      lang="ja"
+      inputmode="text"
+      autocomplete="off"
+      autocorrect="off"
+      autocapitalize="off"
+      spellcheck="false"
+      enterkeyhint="done"
+      aria-label="入力欄"
+      autofocus>
+
+    <p id="source" aria-hidden="true"></p>
+  </main>
+
+  <!-- VoiceOverに読ませるための領域（画面には表示しない）。
+       同じ文を続けて読ませるため、2つを交互に使う -->
+  <div id="live-a" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
+  <div id="live-b" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
+
+  <pre id="debug-log" aria-hidden="true" hidden></pre>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
