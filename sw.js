@@ -3,7 +3,7 @@
 // こうすると、更新したのに古い画面が出続ける、ということが起きにくい。
 // （スプレッドシートなど、他のサイトへの通信には手を出さない）
 
-const CACHE = 'typing-practice-v3';
+const CACHE = 'typing-practice-v4';
 const SHELL = [
   './',
   'index.html',
