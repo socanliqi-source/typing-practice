@@ -4,12 +4,13 @@
 // 3. それもなければ、アプリに同梱した data/questions.csv を使う
 
 import { SHEET_CSV_URL, SHEET_TIMEOUT } from './config.js';
-import { findWrongScript } from './judge.js';
+import { findWrongScript, isAlphabetQuestion } from './judge.js';
 import { log } from './debug.js';
 
 export const MODES = {
   medical: '医療',
   daily: '普段',
+  english: '英字',
 };
 
 const CACHE_KEY = 'typing-practice:questions';
@@ -20,8 +21,26 @@ export const SOURCE_LABELS = {
   bundled: 'アプリ内のお題',
 };
 
-// 戻り値：{ rows, source, skipped }
+// 戻り値：{ rows, source, skipped, filled }
+// スプレッドシート（または端末の保存）に、あるモードのお題が1件もないときは、
+// そのモードだけ同梱CSVのお題で補う（filled に補ったモード名が入る）
 export async function loadQuestions() {
+  const result = await loadPrimary();
+  if (result.source === 'bundled') return { ...result, filled: [] };
+  const missing = Object.keys(MODES).filter((m) => !result.rows.some((q) => q.mode === m));
+  if (missing.length === 0) return { ...result, filled: [] };
+  try {
+    const bundled = parseQuestions(await fetchText('data/questions.csv', SHEET_TIMEOUT));
+    const extra = bundled.rows.filter((q) => missing.includes(q.mode));
+    log('filled from bundled csv:', missing.join(','), extra.length);
+    return { ...result, rows: [...result.rows, ...extra], filled: missing.filter((m) => extra.some((q) => q.mode === m)) };
+  } catch (err) {
+    log('bundled fill failed:', err.message);
+    return { ...result, filled: [] };
+  }
+}
+
+async function loadPrimary() {
   if (SHEET_CSV_URL) {
     try {
       const csv = await fetchText(SHEET_CSV_URL, SHEET_TIMEOUT);
@@ -75,8 +94,9 @@ function loadCache() {
 
 // ---------- CSV ----------
 
-// 1列目＝モード（医療／普段）、2列目＝お題（ひらがな）。3列目以降（メモなど）は無視する。
-// 見出し行やモードが空の行は飛ばす。ひらがな以外が入っている行は、正解できないので飛ばす。
+// 1列目＝モード（医療／普段／英字）、2列目＝お題。3列目以降（メモなど）は無視する。
+// 医療・普段のお題はひらがな、英字のお題は英字（単語の間の半角スペースは可）。
+// 見出し行やモードが空の行は飛ばす。正解できない文字が入っている行は飛ばす。
 export function parseQuestions(text) {
   const rows = [];
   const skipped = [];
@@ -87,14 +107,16 @@ export function parseQuestions(text) {
     let key = null;
     if (mode.includes(MODES.medical)) key = 'medical';
     else if (mode.includes(MODES.daily)) key = 'daily';
+    else if (mode.includes(MODES.english)) key = 'english';
     if (!key) continue; // 見出し行など
-    if (findWrongScript(question)) {
+    const usable = key === 'english' ? isAlphabetQuestion(question) : !findWrongScript(question);
+    if (!usable) {
       skipped.push(question);
       continue;
     }
     rows.push({ mode: key, text: question });
   }
-  if (skipped.length) log('skipped (not hiragana):', skipped.join(' / '));
+  if (skipped.length) log('skipped (unusable characters):', skipped.join(' / '));
   return { rows, skipped };
 }
 

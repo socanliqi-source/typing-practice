@@ -1,7 +1,7 @@
 // タイピング練習アプリ 本体（読み上げ・入力・Enter2回で回答・正誤判定・振り返り）
 
 import { announce } from './announcer.js';
-import { isCorrect, findWrongScript, WRONG_SCRIPT_MESSAGES } from './judge.js';
+import { isCorrect, findWrongScript, WRONG_SCRIPT_MESSAGES, spellOut } from './judge.js';
 import { unlockAudio, playBuzzer } from './sound.js';
 import { loadQuestions, pickQuestions, SOURCE_LABELS } from './questions.js';
 import { log } from './debug.js';
@@ -13,10 +13,11 @@ const QUESTIONS_PER_ROUND = 10;
 const SPACE_REPEAT_COUNT = 3;      // 空欄でスペースを3回 → お題を聞き直す
 const SPACE_REPEAT_WINDOW = 2000;  // 3回の間隔（ミリ秒）
 // モード選択の案内。BGMが今オンかオフかも伝える（起動直後は、キーを押すまで音が出ないため）
-const guide = () => `医療用語編は1、普段使い編は0を押してください。BGMは今${bgmOn ? 'オン' : 'オフ'}です。切り替えは9です。`;
+const guide = () => `医療用語編は1、普段使い編は0、英字編は2を押してください。BGMは今${bgmOn ? 'オン' : 'オフ'}です。切り替えは9です。`;
+const MODE_KEYS_HINT = '1か0か2を押してください。';
 const BGM_KEY = 'typing-practice:bgm';
 const START_DELAY = 700;           // モードを選んでから1問目を読むまで（ミリ秒）
-const MODE_NAMES ={ medical: '医療用語編', daily: '普段使い編' };
+const MODE_NAMES = { medical: '医療用語編', daily: '普段使い編', english: '英字編' };
 
 const field = document.getElementById('field');
 const ui = {
@@ -58,8 +59,13 @@ function currentQuestion() {
   return app.round[app.index];
 }
 
+// 英字編では、英字を1文字ずつ読む（日本語の声では英単語の読みがあいまいになるため）
+function speakable(text) {
+  return app.mode === 'english' ? spellOut(text) : text;
+}
+
 function questionSpeech() {
-  return `第${app.index + 1}問。${currentQuestion()}`;
+  return `第${app.index + 1}問。${speakable(currentQuestion())}`;
 }
 
 // ---------- モード選択 ----------
@@ -69,7 +75,7 @@ function showModeSelect(prefix = '') {
   app.mode = null;
   field.value = '';
   ui.title.textContent = 'タイピング練習';
-  ui.progress.textContent = '1：医療用語編　0：普段使い編';
+  ui.progress.textContent = '1：医療用語編　0：普段使い編　2：英字編';
   ui.question.textContent = '';
   say(prefix + guide());
 }
@@ -77,8 +83,9 @@ function showModeSelect(prefix = '') {
 function selectMode(digit) {
   if (digit === '1') startRound('medical');
   else if (digit === '0') startRound('daily');
+  else if (digit === '2') startRound('english');
   else if (digit === '9') toggleBgm();
-  else say('1か0を押してください。');
+  else say(MODE_KEYS_HINT);
 }
 
 // ---------- BGM（モード選択画面の9で切り替え。設定は端末に保存） ----------
@@ -196,7 +203,7 @@ function firstEnter({ silentIfEmpty = false } = {}) {
   }
 
   // iPadの日本語入力は、モード選択の画面で押した数字（９や１など）を内部に残し、
-  // 回答にくっつけてしまうことがある。お題はひらがなだけなので、
+  // 回答にくっつけてしまうことがある。お題はひらがなか英字だけなので、
   // 回答に混ざった数字と、先頭の空白は取り除く。
   if (/[0-9０-９]|^[\s　]/.test(field.value)) {
     log('strip digits', JSON.stringify(field.value));
@@ -207,7 +214,7 @@ function firstEnter({ silentIfEmpty = false } = {}) {
     if (!silentIfEmpty) say('まだ入力されていません。');
     return;
   }
-  const wrong = findWrongScript(value);
+  const wrong = findWrongScript(value, app.mode);
   if (wrong) {
     say(WRONG_SCRIPT_MESSAGES[wrong]);
     return;
@@ -221,7 +228,7 @@ function firstEnter({ silentIfEmpty = false } = {}) {
 function submit() {
   const answer = field.value;
   const question = currentQuestion();
-  const correct = isCorrect(answer, question);
+  const correct = isCorrect(answer, question, app.mode);
   app.results.push({ question, answer, correct });
   log('SUBMIT', JSON.stringify({ question, answer, correct }));
 
@@ -229,7 +236,7 @@ function submit() {
   app.confirmedValue = null;
   app.index += 1;
 
-  const feedback = correct ? '正解です。' : `入力は、${answer}、です。`;
+  const feedback = correct ? '正解です。' : `入力は、${speakable(answer)}、です。`;
   const hasNext = app.index < app.round.length;
 
   if (correct) {
@@ -262,7 +269,7 @@ function buildReview() {
   } else {
     text += '間違えた問題です。';
     for (const m of mistakes) {
-      text += `${m.question}、を、${m.answer}、と打ちました。`;
+      text += `${speakable(m.question)}、を、${speakable(m.answer)}、と打ちました。`;
     }
   }
   const streak = recordToday();
@@ -416,7 +423,7 @@ field.addEventListener('input', (e) => {
     app.ignoreInputUntil = Date.now() + 300;
     resetIme();
     if (m) selectMode(m[0]);
-    else if (value.trim()) say('1か0を押してください。');
+    else if (value.trim()) say(MODE_KEYS_HINT);
     return;
   }
 
@@ -451,14 +458,15 @@ window.addEventListener('unhandledrejection', (e) => log('ERROR', String(e.reaso
 async function init() {
   field.focus();
   try {
-    const { rows, source, skipped } = await loadQuestions();
+    const { rows, source, skipped, filled } = await loadQuestions();
     app.all = rows;
     log('loaded', rows.length, 'questions from', source);
     // 支援する方向けに、どこから読んだお題かを画面の下に出す（読み上げはしない）
     const sourceBox = document.getElementById('source');
     if (sourceBox) {
       sourceBox.textContent = `お題：${SOURCE_LABELS[source]}（${rows.length}問）` +
-        (skipped.length ? `　ひらがな以外のため除外：${skipped.join('、')}` : '');
+        (filled.length ? `　${filled.map((m) => MODE_NAMES[m]).join('・')}はアプリ内のお題を使用` : '') +
+        (skipped.length ? `　使えない文字のため除外：${skipped.join('、')}` : '');
     }
     // 読み込み直後だと読み上げを取りこぼすことがあるので、少し待つ
     setTimeout(() => showModeSelect(), 800);
