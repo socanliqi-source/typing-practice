@@ -56,14 +56,13 @@ const LETTER_NAMES = {
   v: 'ブイ', w: 'ダブリュー', x: 'エックス', y: 'ワイ', z: 'ゼット',
 };
 
-// 例：'copy' → 'シー、オー、ピー、ワイ'。英字以外の文字はそのまま読ませる
+// 例：'WHO' → 'ダブリュー、エイチ、オー'。英字以外の文字はそのまま読ませる
 export function spellOut(text) {
   return [...text.normalize('NFKC')]
     .map((c) => {
       if (/\s/.test(c)) return 'スペース';
-      const lower = c.toLowerCase();
-      if (!LETTER_NAMES[lower]) return c;
-      return c === lower ? LETTER_NAMES[lower] : `大文字の${LETTER_NAMES[lower]}`;
+      // 大文字・小文字は区別しないので、読み方も同じにする
+      return LETTER_NAMES[c.toLowerCase()] || c;
     })
     .join('、');
 }
