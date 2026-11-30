@@ -148,10 +148,6 @@ document.addEventListener('keyup', () => {
   if (app.refocusPending) refocusField();
 });
 
-// 入力欄が外れている間にキーが押されたら、すぐ入力欄に戻す
-document.addEventListener('keydown', (e) => {
-  if (e.target !== field && app.refocusPending) refocusField();
-});
 
 function startRound(mode) {
   const round = pickQuestions(app.all, mode, QUESTIONS_PER_ROUND);
@@ -363,10 +359,19 @@ field.addEventListener('compositionend', (e) => {
   if (app.state === 'typing') scheduleFirstEnter();
 });
 
-field.addEventListener('keydown', (e) => {
+// キー操作は入力欄ではなく document で受ける（capture）。
+// 入力欄からフォーカスが外れたまま戻らなかったとき（iPadでは、キー操作の外で呼んだ focus() が
+// 効かないことがある）でも、モード選択の数字やEnterを取りこぼさないようにするため。
+document.addEventListener('keydown', (e) => {
   onUserGesture();
   log('keydown', `key=${JSON.stringify(e.key)}`, `code=${e.code}`, `keyCode=${e.keyCode}`,
-    `isComposing=${e.isComposing}`, `state=${app.state}`);
+    `isComposing=${e.isComposing}`, `state=${app.state}`, `focused=${document.activeElement === field}`);
+
+  // 入力欄が外れていたら、このキー操作の中で戻す（キー操作の中なら iPad でも確実に戻る）
+  if (document.activeElement !== field && app.state !== 'loading') {
+    app.refocusPending = true;
+    refocusField();
+  }
 
   const imeKey = e.isComposing || e.keyCode === 229;
 
@@ -407,7 +412,7 @@ field.addEventListener('keydown', (e) => {
     e.preventDefault();
     countSpace();
   }
-});
+}, true);
 
 field.addEventListener('input', (e) => {
   log('input', `type=${e.inputType}`, `isComposing=${e.isComposing}`, 'value=', JSON.stringify(field.value));
@@ -418,11 +423,14 @@ field.addEventListener('input', (e) => {
   if (app.state === 'mode') {
     // 日本語入力中に数字を押すと全角になるので、入力欄の中身からも拾う。
     // モード選択の画面では入力欄に文字を残さない（日本語入力ごと消す）
+    // 日本語入力が前の数字（前回選んだ「１」など）を持ち続けていると、入力欄には「１０」のように
+    // 複数の数字が入る。いちばん新しく押したキーは最後の数字なので、最後の数字で選ぶ。
     const value = field.value;
-    const m = /[0-9]/.exec(toHalfWidth(value));
+    const digits = toHalfWidth(e.data || value).match(/[0-9]/g)
+      || toHalfWidth(value).match(/[0-9]/g);
     app.ignoreInputUntil = Date.now() + 300;
     resetIme();
-    if (m) selectMode(m[0]);
+    if (digits) selectMode(digits[digits.length - 1]);
     else if (value.trim()) say(MODE_KEYS_HINT);
     return;
   }
